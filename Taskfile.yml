@@ -1,0 +1,166 @@
+version: '3'
+
+vars:
+  BIN_DIR: build
+  DAEMON_BIN: build/veejayd
+  CLIENT_BIN: build/veejay
+  SOCKET_PATH: ./veejayd.sock
+  CONFIG_PATH: ./veejay.json
+
+tasks:
+  default:
+    desc: Build both daemon and client
+    cmds:
+      - task: build
+
+  build:
+    desc: Build both daemon and client
+    deps: [tidy, build:daemon, build:client]
+
+  build:daemon:
+    desc: Build daemon binary
+    sources:
+      - cmd/veejayd/**/*.go
+      - internal/**/*.go
+      - go.mod
+      - go.sum
+    generates:
+      - "{{.DAEMON_BIN}}"
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - go build -o {{.DAEMON_BIN}} ./cmd/veejayd
+
+  build:client:
+    desc: Build client binary
+    sources:
+      - cmd/veejay/**/*.go
+      - internal/**/*.go
+      - go.mod
+      - go.sum
+    generates:
+      - "{{.CLIENT_BIN}}"
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - go build -o {{.CLIENT_BIN}} ./cmd/veejay
+
+  build:rpi4:
+    desc: Cross-compile both binaries for Raspberry Pi 4 (64-bit Linux ARM64)
+    deps: [tidy]
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - GOOS=linux GOARCH=arm64 go build -o {{.DAEMON_BIN}}-rpi4 ./cmd/veejayd
+      - GOOS=linux GOARCH=arm64 go build -o {{.CLIENT_BIN}}-rpi4 ./cmd/veejay
+      - echo "Built {{.DAEMON_BIN}}-rpi4 and {{.CLIENT_BIN}}-rpi4 for Raspberry Pi 4"
+
+  clean:
+    desc: Remove build artifacts and runtime files
+    cmds:
+      - rm -f {{.DAEMON_BIN}} {{.CLIENT_BIN}}
+      - rm -f {{.DAEMON_BIN}}-rpi4 {{.CLIENT_BIN}}-rpi4
+      - rm -f cmd/veejayd/{{.DAEMON_BIN}} cmd/veejay/{{.CLIENT_BIN}}
+      - rmdir {{.BIN_DIR}} 2>/dev/null || true
+      - rm -f {{.SOCKET_PATH}}
+      - rm -f {{.CONFIG_PATH}}
+
+  run:
+    desc: Build and run daemon (requires root)
+    deps: [build:daemon]
+    cmds:
+      - sudo ./{{.DAEMON_BIN}}
+
+  test:
+    desc: Run tests
+    cmds:
+      - go test -v ./...
+
+  test:coverage:
+    desc: Run tests with coverage
+    cmds:
+      - go test -v -coverprofile=coverage.out ./...
+      - go tool cover -html=coverage.out -o coverage.html
+      - echo 'Coverage report generated at coverage.html'
+
+  fmt:
+    desc: Format code
+    cmds:
+      - go fmt ./...
+
+  vet:
+    desc: Vet code
+    cmds:
+      - go vet ./...
+
+  lint:
+    desc: Run golangci-lint (requires golangci-lint installed)
+    cmds:
+      - golangci-lint run ./...
+
+  tidy:
+    desc: Tidy dependencies
+    cmds:
+      - go mod tidy
+
+  install:
+    desc: Install binaries to /usr/local/bin (requires root)
+    deps: [build]
+    cmds:
+      - install -m 755 {{.DAEMON_BIN}} /usr/local/bin/
+      - install -m 755 {{.CLIENT_BIN}} /usr/local/bin/
+
+  vagrant:up:
+    desc: Start Vagrant VM
+    cmds:
+      - vagrant up
+
+  vagrant:ssh:
+    desc: SSH into Vagrant VM
+    cmds:
+      - vagrant ssh
+
+  vagrant:provision:
+    desc: Provision Vagrant VM
+    cmds:
+      - vagrant provision
+
+  vagrant:reload:
+    desc: Reload Vagrant VM
+    cmds:
+      - vagrant reload
+
+  vagrant:destroy:
+    desc: Destroy Vagrant VM
+    cmds:
+      - vagrant destroy -f
+
+  vagrant:prune:
+    desc: Prune invalid Vagrant entries
+    cmds:
+      - vagrant global-status --prune
+
+  vagrant:halt:
+    desc: Halt (stop) Vagrant VM
+    cmds:
+      - vagrant halt
+
+  vagrant:clean:
+    desc: Clean up Vagrant box cache (use if box is locked)
+    cmds:
+      - vagrant box prune
+      - vagrant global-status --prune
+      - echo "If you still have issues, try halting other running VMs with 'vagrant halt' in their directories"
+
+  dev:setup:
+    desc: Initial development setup
+    cmds:
+      - task: tidy
+      - task: fmt
+      - task: build
+      - echo "Development setup complete!"
+
+  dev:check:
+    desc: Run all checks (fmt, vet, test)
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: test
+      - echo "All checks passed!"
